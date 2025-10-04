@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mini .IO Fighter</title>
+  <style>
+    :root {
+      --bg1: #0f1020;
+      --bg2: #1b1f3a;
+      --accent: #78ffd6;
+      --accent2: #a8ff78;
+      --ui: #e7e9f3;
+      --p1: #50b5ff;
+      --p2: #ff6b6b;
+      --ground: #2a2e52;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; background: radial-gradient(120% 120% at 50% 0%, var(--bg2) 0%, var(--bg1) 40%, #070812 100%); font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial; color: var(--ui); }
+
+    .wrap { display: grid; place-items: center; height: 100%; padding: 12px; }
+
+    .frame { width: min(1100px, 96vw); aspect-ratio: 16/9; background: linear-gradient(#0a0b19, #0b0e26); border: 2px solid #1b214a; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.05); position: relative; overflow: hidden; }
+
+    canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+
+    .hud { position: absolute; inset: 0; pointer-events: none; padding: 10px 14px; display: grid; grid-template-rows: auto 1fr auto; }
+
+    .topbar { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center; }
+
+    .name { font-weight: 700; letter-spacing: .5px; text-transform: uppercase; opacity: .9; }
+    .name.p1 { color: var(--p1); }
+    .name.p2 { color: var(--p2); text-align: right; }
+
+    .timer { font-weight: 800; font-size: clamp(18px, 2.8vw, 36px); padding: 4px 10px; border-radius: 10px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.15); text-shadow: 0 0 10px rgba(168,255,120,.35); }
+
+    .hpbar {
+      height: 18px; border: 1px solid rgba(255,255,255,.2); border-radius: 10px; background: rgba(255,255,255,.06); overflow: hidden; position: relative;
+    }
+    .hpbar > .fill { height: 100%; background: linear-gradient(90deg, var(--accent2), var(--accent)); width: 100%; transition: width .12s ease; }
+    .hpbar.p2 > .fill { background: linear-gradient(90deg, #ff9a9e, #fecfef); }
+
+    .bottombar { display: flex; justify-content: space-between; align-items: end; gap: 12px; }
+
+    .instructions { font-size: clamp(10px, 1.4vw, 14px); opacity: .85; line-height: 1.35; }
+    .pill { display: inline-block; border: 1px solid rgba(255,255,255,.2); border-radius: 999px; padding: 2px 8px; margin-right: 6px; background: rgba(255,255,255,.06); }
+
+    .centerText { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+    .big { font-weight: 800; font-size: clamp(22px, 6vw, 64px); text-shadow: 0 10px 40px rgba(0,0,0,.8); opacity: .95; }
+    .sub { margin-top: 10px; font-size: clamp(12px, 1.6vw, 16px); opacity: .8; text-align: center; }
+
+    .floating { position: absolute; inset: 0; pointer-events: none; }
+
+    .credit { position: absolute; right: 10px; bottom: 8px; font-size: 12px; opacity: .6; }
+
+    /* Optional on-screen controls (hidden on desktop by default) */
+    .touch { position: absolute; left: 10px; bottom: 12px; display: none; gap: 8px; }
+    .btn { width: 56px; height: 56px; border-radius: 14px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.06); display: grid; place-items: center; font-weight: 800; user-select: none; }
+
+    .touch2 { position: absolute; right: 10px; bottom: 12px; display: none; gap: 8px; }
+
+    @media (max-width: 800px) {
+      .touch, .touch2 { display: flex; }
+      .instructions { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="frame" id="frame">
+      <canvas id="game" width="960" height="540" aria-label="Mini .IO Fighter"></canvas>
+
+      <div class="hud">
+        <div class="topbar">
+          <div>
+            <div class="name p1">Player 1</div>
+            <div class="hpbar p1"><div class="fill" id="hp1"></div></div>
+          </div>
+          <div class="timer" id="timer">60</div>
+          <div>
+            <div class="name p2">Player 2</div>
+            <div class="hpbar p2"><div class="fill" id="hp2"></div></div>
+          </div>
+        </div>
+        <div class="bottombar">
+          <div class="instructions">
+            <div><span class="pill">P1</span>Move: A/D • Jump: W • Block: S • Jab: F • Heavy: G</div>
+            <div><span class="pill">P2</span>Move: ←/→ • Jump: ↑ • Block: ↓ • Jab: K • Heavy: L</div>
+            <div><span class="pill">Both</span>Reset: R • Pause: P</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="centerText" id="center">
+        <div style="text-align:center">
+          <div class="big" id="big">Mini .IO Fighter</div>
+          <div class="sub" id="sub">Press any movement key to start • First to KO wins</div>
+        </div>
+      </div>
+
+      <!-- Subtle floating sparkles for vibe -->
+      <canvas class="floating" id="fx" width="960" height="540" aria-hidden="true"></canvas>
+
+      <!-- Optional touch controls for mobile -->
+      <div class="touch" id="touchP1">
+        <div class="btn" data-k="KeyA">◀</div>
+        <div class="btn" data-k="KeyD">▶</div>
+        <div class="btn" data-k="KeyW">⤉</div>
+        <div class="btn" data-k="KeyF">J</div>
+        <div class="btn" data-k="KeyG">H</div>
+      </div>
+      <div class="touch2" id="touchP2">
+        <div class="btn" data-k="ArrowLeft">◀</div>
+        <div class="btn" data-k="ArrowRight">▶</div>
+        <div class="btn" data-k="ArrowUp">⤉</div>
+        <div class="btn" data-k="KeyK">J</div>
+        <div class="btn" data-k="KeyL">H</div>
+      </div>
+
+      <div class="credit">© You — drop this file on itch.io or any static host</div>
+    </div>
+  </div>
+
+  <script>
+    // --- Utility & Setup -----------------------------------------------------
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const fx = document.getElementById('fx');
+    const fxc = fx.getContext('2d');
+
+    const W = canvas.width, H = canvas.height;
+    const GROUND_Y = H - 80;
+
+    const keys = new Set();
+    let paused = false;
+    let started = false;
+
+    const ui = {
+      hp1: document.getElementById('hp1'),
+      hp2: document.getElementById('hp2'),
+      timer: document.getElementById('timer'),
+      big: document.getElementById('big'),
+      sub: document.getElementById('sub'),
+      center: document.getElementById('center'),
+    };
+
+    // Mobile buttons
+    for (const el of document.querySelectorAll('.btn')) {
+      const code = el.dataset.k;
+      const press = (e) => { e.preventDefault(); keys.add(code); };
+      const release = (e) => { e.preventDefault(); keys.delete(code); };
+      el.addEventListener('pointerdown', press);
+      el.addEventListener('pointerup', release);
+      el.addEventListener('pointercancel', release);
+      el.addEventListener('pointerleave', release);
+    }
+
+    // Key handling
+    const downMap = new Map();
+    window.addEventListener('keydown', (e) => {
+      downMap.set(e.code, Date.now());
+      keys.add(e.code);
+      if (!started && (e.code.startsWith('Key') || e.code.startsWith('Arrow'))) {
+        started = true; ui.center.style.display = 'none';
+      }
+      if (e.code === 'KeyP') paused = !paused;
+      if (e.code === 'KeyR') resetMatch();
+    });
+    window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+    // --- Game Objects --------------------------------------------------------
+    function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+    function rectsOverlap(a, b) {
+      return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+
+    class Fighter {
+      constructor(x, color, facing = 1) {
+        this.spawnX = x; this.spawnFacing = facing; this.color = color;
+        this.w = 44; this.h = 90; this.reset();
+      }
+      reset() {
+        this.x = this.spawnX; this.y = GROUND_Y - this.h; this.vx = 0; this.vy = 0;
+        this.facing = this.spawnFacing; this.onGround = true; this.health = 100;
+        this.state = 'idle'; this.blocking = false; this.stun = 0; this.attack = null; this.cool = 0;
+      }
+      get body() { return { x: this.x, y: this.y, w: this.w, h: this.h }; }
+      get centerX() { return this.x + this.w/2; }
+      takeDamage(dmg, kx, ky) {
+        if (this.blocking && this.onGround) { dmg *= 0.4; kx *= 0.25; ky *= 0.25; }
+        this.health = Math.max(0, this.health - dmg);
+        this.vx += kx; this.vy += ky; this.stun = 180; // ms
+        if (this.health <= 0) this.state = 'ko'; else this.state = 'hit';
+      }
+      startAttack(kind) {
+        if (this.cool > 0 || this.state === 'ko') return;
+        const right = this.facing > 0;
+        const base = { y: this.y + 20, h: 36, lifetime: 120 };
+        if (kind === 'jab') {
+          const hb = { x: this.x + (right ? this.w : -28), w: 28, dmg: 8, kx: (right? 480 : -480), ky: -260, ...base };
+          this.attack = { hb, until: performance.now() + hb.lifetime, hit: false };
+          this.cool = 220; this.state = 'attack';
+        } else if (kind === 'heavy') {
+          const hb = { x: this.x + (right ? this.w : -34), w: 34, dmg: 16, kx: (right? 620 : -620), ky: -360, ...base, lifetime: 180 };
+          this.attack = { hb, until: performance.now() + hb.lifetime, hit: false };
+          this.cool = 380; this.state = 'attack';
+        }
+      }
+      update(dt, input, opponent) {
+        if (this.state === 'ko') { this.vx *= 0.98; this.vy += 2000*dt; this.y += this.vy*dt; this.x += this.vx*dt; this.y = Math.min(this.y, GROUND_Y - this.h); return; }
+
+        // Inputs
+        const left = input.left, right = input.right, up = input.up, down = input.down, jab = input.jab, heavy = input.heavy;
+
+        // Face opponent
+        this.facing = (opponent.centerX >= this.centerX) ? 1 : -1;
+
+        // Movement (limited during stun)
+        const canMove = this.stun <= 0 && (!this.attack);
+        if (canMove) {
+          const speed = 320;
+          this.vx = 0;
+          if (left) this.vx = -speed;
+          if (right) this.vx = speed;
+          if (up && this.onGround) { this.vy = -900; this.onGround = false; }
+          this.blocking = down && this.onGround;
+        } else {
+          this.vx *= 0.95;
+        }
+
+        // Attacks
+        if (jab && canMove) this.startAttack('jab');
+        if (heavy && canMove) this.startAttack('heavy');
+
+        // Physics
+        this.vy += 2000 * dt; // gravity
+        this.x += this.vx * dt; this.y += this.vy * dt;
+        // World bounds
+        if (this.x < 20) { this.x = 20; this.vx = 0; }
+        if (this.x + this.w > W-20) { this.x = W-20 - this.w; this.vx = 0; }
+        // Ground
+        if (this.y + this.h >= GROUND_Y) { this.y = GROUND_Y - this.h; this.vy = 0; this.onGround = true; }
+
+        // Attack lifetime and collision
+        if (this.attack) {
+          // Keep hitbox attached to fighter front
+          const right = this.facing > 0;
+          this.attack.hb.x = this.x + (right ? this.w : -this.attack.hb.w);
+          this.attack.hb.y = this.y + 20;
+          if (!this.attack.hit && rectsOverlap(this.attack.hb, opponent.body)) {
+            opponent.takeDamage(this.attack.hb.dmg, this.attack.hb.kx, this.attack.hb.ky);
+            this.attack.hit = true;
+          }
+          if (performance.now() >= this.attack.until) this.attack = null;
+        }
+
+        // Timers
+        if (this.cool > 0) this.cool -= dt*1000;
+        if (this.stun > 0) this.stun -= dt*1000;
+
+        // State
+        if (this.state !== 'ko') {
+          if (this.stun > 0) this.state = 'hit';
+          else if (this.attack) this.state = 'attack';
+          else if (!this.onGround) this.state = 'jump';
+          else if (Math.abs(this.vx) > 1) this.state = 'run';
+          else this.state = this.blocking ? 'block' : 'idle';
+        }
+      }
+      draw(g) {
+        // Shadow
+        const shW = 50, shH = 10;
+        g.fillStyle = 'rgba(0,0,0,.35)';
+        g.beginPath(); g.ellipse(this.x + this.w/2, GROUND_Y + 2, shW, shH, 0, 0, Math.PI*2); g.fill();
+
+        // Body
+        g.fillStyle = this.color;
+        g.fillRect(this.x, this.y, this.w, this.h);
+
+        // Head
+        g.fillStyle = '#e9edf8';
+        g.fillRect(this.x + 8, this.y - 20, 28, 20);
+
+        // Gloves
+        g.fillStyle = '#fff';
+        const off = this.facing > 0 ? 1 : -1;
+        g.fillRect(this.x + (off>0? this.w-6 : -6), this.y + 34, 12, 12);
+        g.fillRect(this.x + (off>0? this.w-10 : -10), this.y + 56, 12, 12);
+
+        // Block indicator
+        if (this.blocking) {
+          g.strokeStyle = 'rgba(255,255,255,.7)';
+          g.lineWidth = 2;
+          g.strokeRect(this.x-4, this.y-24, this.w+8, this.h+28);
+        }
+
+        // Attack hitbox (debug/juice)
+        if (this.attack) {
+          g.strokeStyle = 'rgba(255,255,255,.25)';
+          g.setLineDash([6, 4]); g.lineWidth = 2; const hb = this.attack.hb;
+          g.strokeRect(hb.x, hb.y, hb.w, hb.h); g.setLineDash([]);
+        }
+      }
+    }
+
+    const p1 = new Fighter(200, getComputedStyle(document.documentElement).getPropertyValue('--p1').trim(), 1);
+    const p2 = new Fighter(720, getComputedStyle(document.documentElement).getPropertyValue('--p2').trim(), -1);
+
+    // Match state
+    let timeLeft = 60; // seconds
+    let last = performance.now();
+
+    function resetMatch() {
+      p1.reset(); p2.reset();
+      timeLeft = 60; ui.timer.textContent = '60';
+      paused = false; started = true; ui.center.style.display = 'none';
+    }
+
+    // --- Input maps ----------------------------------------------------------
+    function inputsFor(p) {
+      if (p === 1) {
+        return {
+          left: keys.has('KeyA'), right: keys.has('KeyD'), up: keys.has('KeyW'), down: keys.has('KeyS'),
+          jab: keys.has('KeyF'), heavy: keys.has('KeyG'),
+        };
+      }
+      return {
+        left: keys.has('ArrowLeft'), right: keys.has('ArrowRight'), up: keys.has('ArrowUp'), down: keys.has('ArrowDown'),
+        jab: keys.has('KeyK'), heavy: keys.has('KeyL'),
+      };
+    }
+
+    // --- VFX layer -----------------------------------------------------------
+    const sparkles = Array.from({ length: 30 }, () => ({ x: Math.random()*W, y: Math.random()*H/2 + 30, r: Math.random()*1.4+0.4, s: Math.random()*0.3+0.1 }));
+    function drawFX(dt) {
+      fxc.clearRect(0,0,W,H);
+      for (const s of sparkles) {
+        s.y += Math.sin(performance.now()*0.001 + s.x*0.02)*0.1; s.x += Math.sin(performance.now()*0.0007 + s.y*0.01)*0.06;
+        if (s.x < 0) s.x = W; if (s.x > W) s.x = 0;
+        fxc.beginPath(); fxc.arc(s.x, s.y, s.r, 0, Math.PI*2);
+        fxc.fillStyle = 'rgba(168,255,120,.25)'; fxc.fill();
+      }
+    }
+
+    // --- Rendering -----------------------------------------------------------
+    function drawStage(g) {
+      // Sky gradient already via CSS; add horizon bounce and parallax shapes
+      g.save();
+      // Mountains
+      g.fillStyle = '#0e1230';
+      g.beginPath(); g.moveTo(0, H*0.62); g.lineTo(140, H*0.50); g.lineTo(300, H*0.62); g.lineTo(520, H*0.48); g.lineTo(760, H*0.62); g.lineTo(W, H*0.53); g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.fill();
+      // Ground
+      g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--ground');
+      g.fillRect(0, GROUND_Y, W, H-GROUND_Y);
+      // Grid lines for arena vibe
+      g.strokeStyle = 'rgba(120,255,214,.12)'; g.lineWidth = 1;
+      for (let x = 0; x < W; x += 32) { g.beginPath(); g.moveTo(x, GROUND_Y); g.lineTo(x, H); g.stroke(); }
+      for (let y = GROUND_Y; y < H; y += 24) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+      g.restore();
+    }
+
+    // --- Game Loop -----------------------------------------------------------
+    function step() {
+      const now = performance.now();
+      let dt = (now - last) / 1000; if (dt > 0.033) dt = 0.033; // clamp
+      last = now;
+
+      if (!paused && started) {
+        // Update
+        p1.update(dt, inputsFor(1), p2);
+        p2.update(dt, inputsFor(2), p1);
+
+        // Round end / timer
+        if (timeLeft > 0 && p1.state !== 'ko' && p2.state !== 'ko') {
+          timeLeft -= dt; if (timeLeft < 0) timeLeft = 0; ui.timer.textContent = Math.ceil(timeLeft).toString();
+          if (timeLeft === 0) {
+            // Decide winner by health
+            if (p1.health > p2.health) p2.state = 'ko';
+            else if (p2.health > p1.health) p1.state = 'ko';
+            else { /* draw */ }
+          }
+        }
+      }
+
+      // Draw
+      ctx.clearRect(0,0,W,H);
+      drawStage(ctx);
+      p1.draw(ctx); p2.draw(ctx);
+
+      // Update HP bars
+      ui.hp1.style.width = p1.health + '%';
+      ui.hp2.style.width = p2.health + '%';
+
+      // Center text prompts
+      const ko = (p1.state === 'ko' || p2.state === 'ko');
+      if (ko) {
+        ui.center.style.display = 'grid';
+        ui.big.textContent = p1.state === 'ko' && p2.state === 'ko' ? 'Double KO!' : (p1.state === 'ko' ? 'Player 2 Wins!' : 'Player 1 Wins!');
+        ui.sub.innerHTML = 'Press <b>R</b> to restart';
+      }
+
+      drawFX(dt);
+
+      requestAnimationFrame(step);
+    }
+
+    step();
+
+    // --- Embed Tips ----------------------------------------------------------
+    // 1) Save this as index.html and upload to itch.io as an HTML5 project or serve via any static host (GitHub Pages, Netlify, etc.)
+    // 2) To tweak feel: adjust gravity, speeds, damage in Fighter.update/startAttack.
+    // 3) For single-player, you can add a super-basic AI below.
+
+    // OPTIONAL: Super simple AI (enable by toggling aiEnabled true)
+    const aiEnabled = false;
+    function aiTick() {
+      if (!aiEnabled || paused || !started) return;
+      // Make P2 walk toward P1 and randomly attack
+      const dist = p1.centerX - p2.centerX;
+      // Simulate key bits
+      if (Math.abs(dist) > 80) {
+        if (dist > 0) keys.add('ArrowRight'); else keys.add('ArrowLeft');
+      } else { keys.delete('ArrowRight'); keys.delete('ArrowLeft'); }
+      if (Math.random() < 0.02) keys.add('KeyK');
+      if (Math.random() < 0.01) keys.add('KeyL');
+      setTimeout(() => { keys.delete('KeyK'); keys.delete('KeyL'); }, 60);
+    }
+    setInterval(aiTick, 50);
+  </script>
+</body>
+</html>
